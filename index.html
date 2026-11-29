@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#09090b" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>TorMusic</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Üst Başlık -->
+    <header class="topbar">
+      <div class="brand">Tor<span>Music</span></div>
+      <button class="icon-btn" onclick="window.TorMusic.loadLibrary()" title="Yenile">↻</button>
+    </header>
+
+    <!-- 1. SEKME: KÜTÜPHANEM -->
+    <main id="view-library" class="view active">
+      <div class="view-title">TorBox Kütüphanem</div>
+      <div id="library-list" class="scroll-area"></div>
+    </main>
+
+    <!-- 2. SEKME: ARAMA MOTORU -->
+    <main id="view-search" class="view">
+      <form id="search-form" class="search-bar">
+        <input id="search-input" type="search" placeholder="Sanatçı, albüm veya çalma listesi ara..." autocomplete="off" />
+        <button type="submit">Ara</button>
+      </form>
+      <div id="search-results" class="scroll-area">
+        <div class="empty-box">Örnek: "Daft Punk Random Access Memories", "Synthwave", "Pink Floyd FLAC"</div>
+      </div>
+    </main>
+
+    <!-- 3. SEKME: AYARLAR -->
+    <main id="view-settings" class="view">
+      <div class="view-title">TorBox API Ayarı</div>
+      <div class="settings-card">
+        <label for="api-key-input">TorBox API Anahtarı</label>
+        <input id="api-key-input" type="password" placeholder="API anahtarını buraya yapıştır..." />
+        <button class="primary-btn" onclick="window.TorMusic.saveAndTestApi()">Kaydet ve Bağlantıyı Test Et</button>
+        <div id="api-status" class="status-msg"></div>
+      </div>
+    </main>
+
+    <!-- MİNİ OYNATICI (ALT ÇUBUK) -->
+    <div id="mini-player" class="mini-player hidden">
+      <div class="mini-progress-track"><div id="mini-progress"></div></div>
+      <div class="mini-content" onclick="window.TorMusic.toggleFullPlayer(true)">
+        <div class="mini-info">
+          <div id="mini-title">Şarkı seçilmedi</div>
+          <div id="mini-sub">TorBox Stream</div>
+        </div>
+        <button id="mini-play-btn" class="mini-ctrl" onclick="event.stopPropagation(); window.TorMusic.togglePlay()">▶</button>
+      </div>
+    </div>
+
+    <!-- TAM EKRAN DİKEY OYNATICI -->
+    <div id="full-player" class="full-player">
+      <div class="fp-header">
+        <button class="icon-btn" onclick="window.TorMusic.toggleFullPlayer(false)">⌄</button>
+        <span id="full-badge" class="badge ready">FLAC</span>
+        <div style="width:32px"></div>
+      </div>
+
+      <div class="fp-art">
+        <div class="fp-disc">♫</div>
+      </div>
+
+      <div class="fp-meta">
+        <div id="full-title">Şarkı Adı</div>
+        <div id="full-album">Albüm Adı</div>
+      </div>
+
+      <div class="fp-progress">
+        <input id="full-seek" type="range" min="0" max="100" value="0" oninput="window.TorMusic.seekTo(this.value)" />
+        <div class="fp-times">
+          <span id="time-current">0:00</span>
+          <span id="time-total">0:00</span>
+        </div>
+      </div>
+
+      <div class="fp-controls">
+        <button class="ctrl-btn" onclick="window.TorMusic.prevTrack()">⏮</button>
+        <button id="full-play-btn" class="ctrl-btn main" onclick="window.TorMusic.togglePlay()">▶</button>
+        <button class="ctrl-btn" onclick="window.TorMusic.nextTrack()">⏭</button>
+      </div>
+    </div>
+
+    <!-- ALT GEZİNTİ MENÜSÜ -->
+    <nav class="bottom-nav">
+      <button class="nav-btn active" data-tab="library" onclick="window.TorMusic.switchTab('library')">
+        <span>♫</span>Kütüphane
+      </button>
+      <button class="nav-btn" data-tab="search" onclick="window.TorMusic.switchTab('search')">
+        <span>⌕</span>Arama
+      </button>
+      <button class="nav-btn" data-tab="settings" onclick="window.TorMusic.switchTab('settings')">
+        <span>⚙</span>Ayarlar
+      </button>
+    </nav>
+
+    <div id="toast" class="toast"></div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
