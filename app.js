@@ -7,13 +7,14 @@ const State = {
   currentIndex: -1,
   currentTrack: null,
   isPlaying: false,
-  activeCover: ''
+  activeCover: '',
+  lastSearchData: null,
+  searchFilter: 'all'
 };
 
 const audio = new Audio();
 audio.preload = 'metadata';
 
-// --- YARDIMCI FONKSİYONLAR ---
 function formatBytes(bytes) {
   if (!bytes || bytes <= 0) return '0 MB';
   const units = ['B', 'KB', 'MB', 'GB'];
@@ -38,6 +39,14 @@ function cleanFileName(path) {
   return name.replace(AUDIO_REGEX, '');
 }
 
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
 function showToast(msg) {
   const el = document.getElementById('toast');
   if (!el) return;
@@ -47,7 +56,6 @@ function showToast(msg) {
   el._timer = setTimeout(() => el.classList.remove('show'), 2800);
 }
 
-// --- API İSTEKLERİ ---
 async function apiCall(params, options = {}) {
   const url = `/api/proxy?${new URLSearchParams(params).toString()}`;
   const headers = {
@@ -59,7 +67,7 @@ async function apiCall(params, options = {}) {
   return res.json();
 }
 
-// --- KÜTÜPHANE İŞLEMLERİ ---
+// --- KÜTÜPHANE ---
 async function loadLibrary(silent = false) {
   const listEl = document.getElementById('library-list');
   if (!State.apiKey) {
@@ -74,7 +82,7 @@ async function loadLibrary(silent = false) {
   try {
     const res = await apiCall({ action: 'torbox_list' });
     if (!res.success && !Array.isArray(res.data)) {
-      listEl.innerHTML = `<div class="empty-box">Hata: ${res.detail || res.error || 'Kütüphane alınamadı'}</div>`;
+      listEl.innerHTML = `<div class="empty-box">Hata: ${escapeHtml(res.detail || res.error || 'Kütüphane alınamadı')}</div>`;
       return;
     }
 
@@ -89,7 +97,7 @@ async function loadLibrary(silent = false) {
     State.library = musicItems;
     renderLibrary();
   } catch (err) {
-    listEl.innerHTML = `<div class="empty-box">Bağlantı hatası: ${err.message}</div>`;
+    listEl.innerHTML = `<div class="empty-box">Bağlantı hatası: ${escapeHtml(err.message)}</div>`;
   }
 }
 
@@ -108,7 +116,7 @@ function renderLibrary() {
       : `<span class="badge pending">İNDİRİLİYOR %${progress}</span>`;
 
     const tracksHtml = item.audioFiles.map((file, fIdx) => {
-      const title = cleanFileName(file.short_name || file.name);
+      const title = escapeHtml(cleanFileName(file.short_name || file.name));
       const fmt = getFileFormat(file.name || '');
       const isCurrent = State.currentTrack && State.currentTrack.torrentId === item.id && State.currentTrack.fileId === file.id;
 
@@ -128,7 +136,7 @@ function renderLibrary() {
       <div class="album-card">
         <div class="album-header" onclick="this.parentElement.classList.toggle('open')">
           <div class="album-info">
-            <div class="album-name">${item.name}</div>
+            <div class="album-name">${escapeHtml(item.name)}</div>
             <div class="album-stats">${badge} • ${formatBytes(item.size)}</div>
           </div>
           <div class="chevron">▾</div>
@@ -145,61 +153,176 @@ async function searchMusic(queryText) {
   if (!query) return;
 
   document.getElementById('search-input').value = query;
+  State.searchFilter = 'all';
   const resultsEl = document.getElementById('search-results');
-  resultsEl.innerHTML = `<div class="empty-box">"${query}" aranıyor...</div>`;
+  resultsEl.scrollTop = 0;
+  resultsEl.innerHTML = `<div class="empty-box">"${escapeHtml(query)}" tüm kaynaklarda aranıyor...</div>`;
 
   try {
     const data = await apiCall({ action: 'search', q: query });
     if (!data.ok) {
-      resultsEl.innerHTML = `<div class="empty-box">Arama hatası: ${data.error}</div>`;
+      resultsEl.innerHTML = `<div class="empty-box">Arama hatası: ${escapeHtml(data.error)}</div>`;
       return;
     }
 
-    let html = '';
-
-    // 1. Önerilen Albüm / Sanatçı Kartları (Tıklayınca FLAC/MP3 araması yapar)
-    if (data.albums && data.albums.length > 0) {
-      html += `<div class="section-label">Albümler & Listeler (Dokun ve Kaynak Bul)</div>`;
-      html += `<div class="album-strip">`;
-      for (const alb of data.albums) {
-        const searchTerm = `${alb.artist} ${alb.title}`.replace(/"/g, '&quot;');
-        html += `
-          <button class="strip-card" onclick="window.TorMusic.selectAlbum('${searchTerm}', '${alb.cover}')">
-            <img src="${alb.cover}" alt="" loading="lazy" />
-            <div class="strip-title">${alb.title}</div>
-            <div class="strip-artist">${alb.artist}</div>
-          </button>
-        `;
-      }
-      html += `</div>`;
-    }
-
-    // 2. Doğrudan TorBox'a Eklenebilir Müzik Kaynakları
-    html += `<div class="section-label">Bulunan Ses Kaynakları (${data.torrents.length})</div>`;
-    if (!data.torrents.length) {
-      html += `<div class="empty-box">Eşleşen kaynak bulunamadı. Sanatçı veya albüm adını İngilizce/orijinal haliyle dene.</div>`;
-    } else {
-      html += data.torrents.map(t => {
-        const isFlac = /flac/i.test(t.title);
-        return `
-          <div class="result-card">
-            <div class="result-title">${t.title}</div>
-            <div class="result-meta">
-              <span class="tag ${isFlac ? 'flac' : ''}">${isFlac ? 'FLAC' : 'MP3/SES'}</span>
-              <span>${formatBytes(t.size)}</span>
-              <span>Seed: ${t.seeds}</span>
-            </div>
-            <button class="btn-add" onclick="window.TorMusic.addMagnet('${encodeURIComponent(t.magnet)}', this)">
-              + TorBox'a Ekle
-            </button>
-          </div>
-        `;
-      }).join('');
-    }
-
-    resultsEl.innerHTML = html;
+    State.lastSearchData = data;
+    renderSearchResults();
   } catch (err) {
-    resultsEl.innerHTML = `<div class="empty-box">Arama başarısız: ${err.message}</div>`;
+    resultsEl.innerHTML = `<div class="empty-box">Arama başarısız: ${escapeHtml(err.message)}</div>`;
+  }
+}
+
+function setSearchFilter(filter) {
+  State.searchFilter = filter;
+  renderSearchResults();
+}
+
+function renderSearchResults() {
+  const data = State.lastSearchData;
+  const resultsEl = document.getElementById('search-results');
+  if (!data) return;
+
+  let html = '';
+
+  // 1. Eşleşen Şarkılar (Şarkı adından albüm kaynağı bulmak için)
+  if (data.tracks && data.tracks.length > 0) {
+    html += `<div class="section-label">Şarkılar (Dokun ve Albüm Kaynağını Getir)</div>`;
+    for (const tr of data.tracks.slice(0, 5)) {
+      const targetQuery = encodeURIComponent(`${tr.artist} ${tr.album || tr.title}`);
+      const coverEnc = encodeURIComponent(tr.cover || '');
+      html += `
+        <button class="song-hit" onclick="window.TorMusic.selectAlbumEnc('${targetQuery}', '${coverEnc}')">
+          <img src="${escapeHtml(tr.cover)}" alt="" loading="lazy" />
+          <div class="song-hit-info">
+            <div class="song-hit-title">${escapeHtml(tr.title)}</div>
+            <div class="song-hit-sub">${escapeHtml(tr.artist)} • ${escapeHtml(tr.album)}</div>
+          </div>
+          <div class="song-hit-action">Albümü Bul ›</div>
+        </button>
+      `;
+    }
+  }
+
+  // 2. Hazır Çalma Listeleri
+  if (data.playlists && data.playlists.length > 0) {
+    html += `<div class="section-label">Çalma Listeleri (İçeriği Gör)</div>`;
+    html += `<div class="album-strip">`;
+    for (const pl of data.playlists) {
+      const titleEnc = encodeURIComponent(pl.title);
+      html += `
+        <button class="strip-card" onclick="window.TorMusic.openPlaylist('${pl.id}', '${titleEnc}')">
+          <img src="${escapeHtml(pl.cover)}" alt="" loading="lazy" />
+          <div class="strip-title">${escapeHtml(pl.title)}</div>
+          <div class="strip-artist">${pl.trackCount} şarkı</div>
+        </button>
+      `;
+    }
+    html += `</div>`;
+    html += `<div id="playlist-drawer"></div>`;
+  }
+
+  // 3. Albümler
+  if (data.albums && data.albums.length > 0) {
+    html += `<div class="section-label">Albümler</div>`;
+    html += `<div class="album-strip">`;
+    for (const alb of data.albums) {
+      const searchEnc = encodeURIComponent(`${alb.artist} ${alb.title}`);
+      const coverEnc = encodeURIComponent(alb.cover || '');
+      html += `
+        <button class="strip-card" onclick="window.TorMusic.selectAlbumEnc('${searchEnc}', '${coverEnc}')">
+          <img src="${escapeHtml(alb.cover)}" alt="" loading="lazy" />
+          <div class="strip-title">${escapeHtml(alb.title)}</div>
+          <div class="strip-artist">${escapeHtml(alb.artist)}</div>
+        </button>
+      `;
+    }
+    html += `</div>`;
+  }
+
+  // 4. TorBox'a Eklenebilir Kaynaklar + Hızlı Filtreler
+  let filteredTorrents = data.torrents || [];
+  if (State.searchFilter === 'flac') {
+    filteredTorrents = filteredTorrents.filter(t => /flac|alac|wav|lossless/i.test(t.title));
+  } else if (State.searchFilter === 'pack') {
+    filteredTorrents = filteredTorrents.filter(t => /discography|collection|greatest|hits|anthology|complete|va\s*-/i.test(t.title) || t.size > 300 * 1024 * 1024);
+  }
+
+  const currentQ = encodeURIComponent(document.getElementById('search-input').value.trim());
+
+  html += `<div class="section-label">TorBox Ses Kaynakları (${filteredTorrents.length})</div>`;
+  html += `
+    <div class="filter-row">
+      <button class="chip-btn ${State.searchFilter === 'all' ? 'active' : ''}" onclick="window.TorMusic.setSearchFilter('all')">Tümü (${data.torrents.length})</button>
+      <button class="chip-btn ${State.searchFilter === 'flac' ? 'active' : ''}" onclick="window.TorMusic.setSearchFilter('flac')">Sadece FLAC</button>
+      <button class="chip-btn ${State.searchFilter === 'pack' ? 'active' : ''}" onclick="window.TorMusic.setSearchFilter('pack')">Diskografi / Paket</button>
+      <button class="chip-btn" onclick="window.TorMusic.searchDiscography('${currentQ}')">+ Diskografi Ara</button>
+    </div>
+  `;
+
+  if (!filteredTorrents.length) {
+    html += `<div class="empty-box">Bu filtrede kaynak bulunamadı. Yukarıdaki şarkı veya albüm kartlarına dokunarak daha geniş arama yapabilirsin.</div>`;
+  } else {
+    html += filteredTorrents.map(t => {
+      const isFlac = /flac|alac|wav|lossless/i.test(t.title);
+      return `
+        <div class="result-card">
+          <div class="result-title">${escapeHtml(t.title)}</div>
+          <div class="result-meta">
+            <span class="tag ${isFlac ? 'flac' : ''}">${isFlac ? 'FLAC' : 'MP3/SES'}</span>
+            <span>${formatBytes(t.size)}</span>
+            <span>Seed: ${t.seeds}</span>
+          </div>
+          <button class="btn-add" onclick="window.TorMusic.addMagnet('${encodeURIComponent(t.magnet)}', this)">
+            + TorBox'a Ekle
+          </button>
+        </div>
+      `;
+    }).join('');
+  }
+
+  resultsEl.innerHTML = html;
+}
+
+async function openPlaylist(playlistId, encodedTitle) {
+  const drawer = document.getElementById('playlist-drawer');
+  if (!drawer) return;
+
+  const title = decodeURIComponent(encodedTitle);
+  drawer.innerHTML = `<div class="empty-box">"${escapeHtml(title)}" listesi yükleniyor...</div>`;
+
+  try {
+    const res = await apiCall({ action: 'playlist_tracks', playlist_id: playlistId });
+    if (!res.ok || !res.tracks.length) {
+      drawer.innerHTML = `<div class="empty-box">Liste içeriği alınamadı.</div>`;
+      return;
+    }
+
+    const rows = res.tracks.map((tr, i) => {
+      const qEnc = encodeURIComponent(`${tr.artist} ${tr.album || tr.title}`);
+      const cEnc = encodeURIComponent(tr.cover || '');
+      return `
+        <button class="song-hit" onclick="window.TorMusic.selectAlbumEnc('${qEnc}', '${cEnc}')">
+          <div class="track-num">${i + 1}</div>
+          <div class="song-hit-info">
+            <div class="song-hit-title">${escapeHtml(tr.title)}</div>
+            <div class="song-hit-sub">${escapeHtml(tr.artist)}</div>
+          </div>
+          <div class="song-hit-action">Bul ›</div>
+        </button>
+      `;
+    }).join('');
+
+    drawer.innerHTML = `
+      <div class="playlist-panel">
+        <div class="playlist-panel-head">
+          <span>♫ ${escapeHtml(title)}</span>
+          <button class="chip-btn" onclick="document.getElementById('playlist-drawer').innerHTML=''">Kapat ✕</button>
+        </div>
+        ${rows}
+      </div>
+    `;
+  } catch (err) {
+    drawer.innerHTML = `<div class="empty-box">Hata: ${escapeHtml(err.message)}</div>`;
   }
 }
 
@@ -227,7 +350,6 @@ async function addMagnet(encodedMagnet, btnEl) {
       if (btnEl) btnEl.textContent = '✓ Eklendi';
       switchTab('library');
       await loadLibrary();
-      // Önbellek işlenmesi için 4 saniye sonra sessiz yenileme
       setTimeout(() => loadLibrary(true), 4000);
     } else {
       showToast(res.detail || res.error || 'Eklenemedi');
@@ -245,7 +367,7 @@ async function addMagnet(encodedMagnet, btnEl) {
   }
 }
 
-// --- OYNATICI MOTORU ---
+// --- OYNATICI ---
 async function playFromLibrary(albumIndex, fileIndex) {
   const album = State.library[albumIndex];
   if (!album || !album.audioFiles[fileIndex]) return;
@@ -322,7 +444,6 @@ function seekTo(percent) {
   audio.currentTime = (percent / 100) * audio.duration;
 }
 
-// Ses Olayları
 audio.addEventListener('play', () => { State.isPlaying = true; updatePlayerUI(); renderLibrary(); });
 audio.addEventListener('pause', () => { State.isPlaying = false; updatePlayerUI(); renderLibrary(); });
 audio.addEventListener('ended', () => nextTrack());
@@ -369,7 +490,6 @@ function updateMediaSession(track) {
   }
 }
 
-// --- SEKME VE AYAR YÖNETİMİ ---
 function switchTab(tabName) {
   document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
@@ -410,14 +530,19 @@ async function saveAndTestApi() {
   }
 }
 
-// Dışarıya açık arayüz köprüsü (Yeni tasarım giydirilirken burası kullanılır)
 window.TorMusic = {
   switchTab,
   loadLibrary,
   searchMusic,
-  selectAlbum: (term, cover) => {
-    State.activeCover = cover || '';
-    searchMusic(term);
+  setSearchFilter,
+  openPlaylist,
+  selectAlbumEnc: (encTerm, encCover) => {
+    State.activeCover = decodeURIComponent(encCover || '');
+    searchMusic(decodeURIComponent(encTerm));
+  },
+  searchDiscography: (encQ) => {
+    const base = decodeURIComponent(encQ || '');
+    if (base) searchMusic(`${base} discography`);
   },
   addMagnet,
   playFromLibrary,
@@ -431,7 +556,6 @@ window.TorMusic = {
   }
 };
 
-// Başlangıç
 document.addEventListener('DOMContentLoaded', () => {
   const input = document.getElementById('api-key-input');
   if (input && State.apiKey) input.value = State.apiKey;
